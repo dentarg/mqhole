@@ -64,6 +64,25 @@ aws ssm start-session --target <instance-id>
 sudo docker compose -f /opt/mqhole/compose.yml exec lavinmq lavinmqctl list_queues
 ```
 
+The management UI listens on the host's loopback interface only. Create an
+admin user once on the instance:
+
+```sh
+lavinmqctl() { sudo docker compose -f /opt/mqhole/compose.yml exec lavinmq lavinmqctl "$@"; }
+lavinmqctl add_user admin "$(openssl rand -base64 24 | tee /dev/stderr)"
+lavinmqctl set_user_tags admin administrator
+```
+
+Then forward the port with the
+[Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
+and open <http://localhost:15672/>:
+
+```sh
+aws ssm start-session --target <instance-id> \
+  --document-name AWS-StartPortForwardingSession \
+  --parameters portNumber=15672,localPortNumber=15672
+```
+
 To remove everything, empty the release bucket, then run
 `aws cloudformation delete-stack --stack-name mqhole-web`.
 

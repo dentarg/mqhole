@@ -4,6 +4,9 @@ services:
   lavinmq:
     image: cloudamqp/lavinmq:2.12.0
     entrypoint: ["/usr/bin/lavinmq", "--config", "/etc/lavinmq/lavinmq.ini"]
+    ports:
+      # Management UI for the host only: reach it with SSM port forwarding
+      - "127.0.0.1:15672:15672"
     volumes:
       - ./lavinmq:/etc/lavinmq:ro
       - lavinmq-data:/var/lib/lavinmq
