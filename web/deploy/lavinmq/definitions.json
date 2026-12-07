@@ -1,0 +1,46 @@
+{
+  "users": [
+    {
+      "name": "mqhole",
+      "password_hash": "fYJlYPI7grKiDy+HRP0fd40I0/HDeyV3stDDI9AAu6EXbCgD",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": ""
+    }
+  ],
+  "vhosts": [{ "name": "/" }],
+  "permissions": [
+    {
+      "user": "mqhole",
+      "vhost": "/",
+      "configure": "^mqhole\\.v1\\.[0-9a-f]{64}$",
+      "write": "^(mqhole\\.v1\\.[0-9a-f]{64})?$",
+      "read": "^mqhole\\.v1\\.[0-9a-f]{64}$"
+    }
+  ],
+  "policies": [
+    {
+      "vhost": "/",
+      "name": "mqhole",
+      "pattern": "^mqhole\\.v1\\.",
+      "apply-to": "queues",
+      "priority": 0,
+      "definition": {
+        "expires": 3600000,
+        "message-ttl": 3600000,
+        "max-length-bytes": 1073741824,
+        "overflow": "reject-publish"
+      }
+    }
+  ],
+  "parameters": [
+    {
+      "vhost": "/",
+      "component": "vhost-limits",
+      "name": "limits",
+      "value": { "max-connections": 200, "max-queues": 50 }
+    }
+  ],
+  "queues": [],
+  "exchanges": [],
+  "bindings": []
+}

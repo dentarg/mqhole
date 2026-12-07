@@ -1,0 +1,33 @@
+name: mqhole
+
+services:
+  lavinmq:
+    image: cloudamqp/lavinmq:2.12.0
+    entrypoint: ["/usr/bin/lavinmq", "--config", "/etc/lavinmq/lavinmq.ini"]
+    volumes:
+      - ./lavinmq:/etc/lavinmq:ro
+      - lavinmq-data:/var/lib/lavinmq
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11
+    depends_on:
+      lavinmq:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - ./site:/srv/site:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  lavinmq-data:
+  caddy-data:
+  caddy-config:

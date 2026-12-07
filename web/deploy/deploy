@@ -1,0 +1,82 @@
+#!/bin/bash
+# Creates or updates the AWS stack, then installs the web app and broker on it.
+#
+#   web/deploy/deploy                      # serve on <elastic-ip>.sslip.io
+#   web/deploy/deploy mqhole.example.com   # after pointing DNS at the Elastic IP
+#
+# Needs the AWS CLI with credentials and jq. AWS_REGION defaults to eu-north-1,
+# MQHOLE_STACK to mqhole-web; MQHOLE_IMAGE_ID overrides the pinned Ubuntu AMI.
+set -euo pipefail
+
+stack=${MQHOLE_STACK:-mqhole-web}
+export AWS_REGION=${AWS_REGION:-eu-north-1}
+export AWS_DEFAULT_REGION=$AWS_REGION
+deploy_dir=$(cd "$(dirname "$0")" && pwd)
+site_dir=$(dirname "$deploy_dir")/site
+
+# Keep the AMI the stack was created with; a new one would replace the instance.
+image=$(aws cloudformation describe-stacks --stack-name "$stack" \
+  --query "Stacks[0].Parameters[?ParameterKey=='ImageId'].ParameterValue" --output text 2>/dev/null) ||
+  image=$(aws ssm get-parameter --query Parameter.Value --output text \
+    --name /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id)
+
+aws cloudformation deploy \
+  --stack-name "$stack" \
+  --template-file "$deploy_dir/cloudformation.yml" \
+  --parameter-overrides "ImageId=${MQHOLE_IMAGE_ID:-$image}" \
+  --capabilities CAPABILITY_IAM \
+  --no-fail-on-empty-changeset
+
+output() {
+  aws cloudformation describe-stacks --stack-name "$stack" \
+    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
+}
+instance=$(output InstanceId)
+ip=$(output PublicIp)
+bucket=$(output ReleaseBucket)
+site=${1:-${ip//./-}.sslip.io}
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/release"
+cp -R "$deploy_dir"/{compose.yml,install.sh,caddy,lavinmq} "$site_dir" "$work/release/"
+printf 'SITE_ADDRESS=%s\n' "$site" >"$work/release/.env"
+tar -czf "$work/release.tgz" -C "$work/release" .
+key="releases/$(date -u +%Y%m%dT%H%M%SZ).tgz"
+aws s3 cp --only-show-errors "$work/release.tgz" "s3://$bucket/$key"
+url=$(aws s3 presign "s3://$bucket/$key" --expires-in 900)
+
+echo "Waiting for $instance to come online in SSM"
+until [ "$(aws ssm describe-instance-information \
+  --filters "Key=InstanceIds,Values=$instance" \
+  --query 'length(InstanceInformationList)' --output text)" = 1 ]; do
+  sleep 10
+done
+
+parameters=$(jq -n --arg url "$url" '{commands: [
+  "set -eu",
+  "cloud-init status --wait >/dev/null",
+  "rm -rf /tmp/mqhole-release && mkdir /tmp/mqhole-release",
+  "curl -fsS \($url | @sh) | tar -xz -C /tmp/mqhole-release",
+  "/tmp/mqhole-release/install.sh",
+  "rm -rf /tmp/mqhole-release"
+]}')
+command=$(aws ssm send-command \
+  --instance-ids "$instance" \
+  --document-name AWS-RunShellScript \
+  --comment "mqhole release $key" \
+  --parameters "$parameters" \
+  --query Command.CommandId --output text)
+
+echo "Installing release $key"
+while status=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+  --query Status --output text 2>/dev/null || echo Pending) &&
+  [[ $status == Pending || $status == InProgress || $status == Delayed ]]; do
+  sleep 5
+done
+aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
+  --query '[StandardOutputContent, StandardErrorContent]' --output text
+[ "$status" = Success ] || { echo "Install failed: $status" >&2; exit 1; }
+
+[[ $site == *://* ]] || site="https://$site"
+echo "Deployed $site/"

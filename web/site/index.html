@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mqhole</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='none' stroke='%23e8590c' stroke-width='3'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>mqhole</h1>
+      <p>Send files and text between browsers through a LavinMQ queue.</p>
+      <span id="connection" class="status" data-state="idle">offline</span>
+    </header>
+
+    <main>
+      <nav role="tablist">
+        <button role="tab" id="tab-send" aria-controls="send" aria-selected="true">Send</button>
+        <button role="tab" id="tab-receive" aria-controls="receive" aria-selected="false">Receive</button>
+      </nav>
+
+      <section id="send" role="tabpanel" aria-labelledby="tab-send">
+        <label class="field">
+          <span>Wormhole name</span>
+          <span class="row">
+            <input id="send-name" autocomplete="off" spellcheck="false" />
+            <button type="button" id="new-name">New</button>
+          </span>
+        </label>
+        <p id="peer" class="hint" data-state="none">Checking for a receiver…</p>
+
+        <label id="drop" class="drop">
+          <input type="file" id="file" />
+          <span id="drop-label">Drop a file here or click to choose</span>
+        </label>
+        <label class="field">
+          <span>…or a message</span>
+          <textarea id="text" rows="3" spellcheck="false"></textarea>
+        </label>
+
+        <label class="check"><input type="checkbox" id="encrypt" checked /> Encrypt (AES-256-GCM, key never leaves the browsers)</label>
+        <div id="secret" class="field">
+          <span>Passphrase</span>
+          <span class="row">
+            <input id="passphrase" readonly />
+            <button type="button" data-copy="passphrase">Copy</button>
+          </span>
+        </div>
+        <div class="field">
+          <span>Link for the receiver</span>
+          <span class="row">
+            <input id="share-link" readonly />
+            <button type="button" data-copy="share-link">Copy</button>
+          </span>
+        </div>
+
+        <button type="button" id="send-button" class="primary">Send</button>
+        <progress id="send-progress" max="1" value="0" hidden></progress>
+        <p id="send-status" class="hint" aria-live="polite"></p>
+      </section>
+
+      <section id="receive" role="tabpanel" aria-labelledby="tab-receive" hidden>
+        <label class="field">
+          <span>Wormhole name</span>
+          <input id="receive-name" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Passphrase <small>(only for encrypted transfers)</small></span>
+          <input id="receive-passphrase" autocomplete="off" spellcheck="false" />
+        </label>
+        <button type="button" id="receive-button" class="primary">Receive</button>
+        <progress id="receive-progress" max="1" value="0" hidden></progress>
+        <p id="receive-status" class="hint" aria-live="polite"></p>
+        <ul id="received"></ul>
+      </section>
+    </main>
+
+    <footer>
+      Speaks the <a href="https://github.com/dentarg/mqhole">mqhole</a> protocol over AMQP-over-WebSocket to
+      <a href="https://lavinmq.com">LavinMQ</a>. Unreceived transfers expire after an hour.
+    </footer>
+  </body>
+</html>
