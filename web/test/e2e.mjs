@@ -35,6 +35,11 @@ try {
   assert.equal(file.suggestedFilename(), "photo.jpg")
   assert.deepEqual(await readFile(await file.path()), payload)
 
+  // A wormhole has one receiver: someone else with the link is turned away.
+  const intruder = await (await browser.newContext()).newPage()
+  await intruder.goto(link)
+  await intruder.locator("#receive-status", { hasText: "another receiver is using this wormhole" }).waitFor({ timeout })
+
   // Text message
   await sender.fill("#text", "hello från webben")
   await sender.click("#send-button")

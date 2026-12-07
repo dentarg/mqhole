@@ -7,16 +7,12 @@
       "tags": ""
     }
   ],
-  "vhosts": [{ "name": "/" }],
-  "permissions": [
+  "vhosts": [
     {
-      "user": "mqhole",
-      "vhost": "/",
-      "configure": "^mqhole\\.v1\\.[0-9a-f]{64}$",
-      "write": "^(mqhole\\.v1\\.[0-9a-f]{64})?$",
-      "read": "^mqhole\\.v1\\.[0-9a-f]{64}$"
+      "name": "/"
     }
   ],
+  "permissions": [],
   "policies": [
     {
       "vhost": "/",
@@ -37,7 +33,38 @@
       "vhost": "/",
       "component": "vhost-limits",
       "name": "limits",
-      "value": { "max-connections": 200, "max-queues": 50 }
+      "value": {
+        "max-connections": 200,
+        "max-queues": 50
+      }
+    },
+    {
+      "vhost": "/",
+      "component": "grant",
+      "name": "mqhole-send",
+      "value": {
+        "user": "mqhole",
+        "resource": "mqhole\\.v1\\.[0-9a-f]{64}",
+        "configure": "^{resource}$",
+        "write": "^$|^{resource}$",
+        "ttl": 3600,
+        "max-per-resource": 1,
+        "max-active": 1000
+      }
+    },
+    {
+      "vhost": "/",
+      "component": "grant",
+      "name": "mqhole-receive",
+      "value": {
+        "user": "mqhole",
+        "resource": "mqhole\\.v1\\.[0-9a-f]{64}",
+        "configure": "^{resource}$",
+        "read": "^{resource}$",
+        "ttl": 3600,
+        "max-per-resource": 1,
+        "max-active": 1000
+      }
     }
   ],
   "queues": [],

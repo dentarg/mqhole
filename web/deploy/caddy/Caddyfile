@@ -1,11 +1,16 @@
 {$SITE_ADDRESS} {
-	# Only AMQP-over-WebSocket reaches LavinMQ; its management UI and API stay private.
+	# Only AMQP-over-WebSocket and grants reach LavinMQ; the rest of its HTTP API stays private.
 	@amqp {
 		path /ws/amqp
 		header_regexp Connection (?i)\bupgrade\b
 		header_regexp Upgrade (?i)^websocket$
 	}
 	handle @amqp {
+		reverse_proxy lavinmq:15672
+	}
+
+	# The page's login requests credentials for one wormhole here
+	handle /api/grants/* {
 		reverse_proxy lavinmq:15672
 	}
 

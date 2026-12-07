@@ -2,7 +2,13 @@ name: mqhole
 
 services:
   lavinmq:
-    image: cloudamqp/lavinmq:2.12.0
+    # LavinMQ with credential grants, built from source until a release has them:
+    # https://github.com/dentarg/lavinmq-fork/tree/credential-grants
+    image: lavinmq:1995958
+    build:
+      context: https://github.com/dentarg/lavinmq-fork.git#19959583f39e9759a56418c1a6982762844b77bf
+      args:
+        MAKEFLAGS: -j1 # one compiler at a time fits in the instance's memory
     entrypoint: ["/usr/bin/lavinmq", "--config", "/etc/lavinmq/lavinmq.ini"]
     ports:
       # Management UI for the host only: reach it with SSM port forwarding

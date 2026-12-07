@@ -53,7 +53,8 @@ until [ "$(aws ssm describe-instance-information \
   sleep 10
 done
 
-parameters=$(jq -n --arg url "$url" '{commands: [
+# The first release builds LavinMQ from source, which takes a while.
+parameters=$(jq -n --arg url "$url" '{executionTimeout: ["7200"], commands: [
   "set -eu",
   "cloud-init status --wait >/dev/null",
   "rm -rf /tmp/mqhole-release && mkdir /tmp/mqhole-release",
@@ -68,7 +69,7 @@ command=$(aws ssm send-command \
   --parameters "$parameters" \
   --query Command.CommandId --output text)
 
-echo "Installing release $key"
+echo "Installing release $key (building LavinMQ the first time can take half an hour)"
 while status=$(aws ssm get-command-invocation --command-id "$command" --instance-id "$instance" \
   --query Status --output text 2>/dev/null || echo Pending) &&
   [[ $status == Pending || $status == InProgress || $status == Delayed ]]; do

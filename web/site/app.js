@@ -1,40 +1,54 @@
-import { AMQPWebSocketClient } from "./vendor/amqp-websocket-client.mjs"
+import { Broker, RoleTakenError } from "./broker.js"
 import { PassphraseError, Receiver, declareQueue, generateName, generatePassphrase, queueName, send } from "./mqhole.js"
 
-// Public, least-privilege broker user: it can only use mqhole.v1.* queues.
-const BROKER = {
-  url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/amqp`,
-  vhost: "/",
-  username: "mqhole",
-  password: "mqhole",
-  name: "mqhole-web",
-  heartbeat: 30,
-}
 const TEXT_PREVIEW_LIMIT = 1024 * 1024
 const $ = (id) => document.getElementById(id)
+const broker = new Broker(location.origin, { storage: sessionStorage })
 
-// One AMQP connection per page, reopened on demand after a failure.
-let connecting = null
-const disconnectHandlers = []
+// The AMQP connection of one role, for the queue of its wormhole name. Opened
+// on demand, and again after a failure or when the name changes.
+class Link {
+  #connecting = null
+  #queue = null
 
-function connection() {
-  connecting ??= (async () => {
+  constructor(role, { onLost } = {}) {
+    this.role = role
+    this.onLost = onLost
+  }
+
+  client(queue) {
+    if (queue !== this.#queue) this.close()
+    this.#queue = queue
+    if (this.#connecting) return this.#connecting
     setStatus($("connection"), "idle", "connecting")
-    const client = new AMQPWebSocketClient(BROKER)
-    client.onerror = (err) => {
-      connecting = null
-      setStatus($("connection"), "error", "disconnected")
-      disconnectHandlers.forEach((handler) => handler(err))
-    }
-    await client.connect()
-    setStatus($("connection"), "open", "connected")
-    return client
-  })().catch((err) => {
-    connecting = null
-    setStatus($("connection"), "error", "cannot reach broker")
-    throw err
-  })
-  return connecting
+    const connecting = broker.connect(this.role, queue).then(
+      (client) => {
+        client.onerror = (err) => {
+          if (this.#connecting !== connecting) return
+          this.#connecting = null
+          setStatus($("connection"), "error", "disconnected")
+          this.onLost?.(err)
+        }
+        setStatus($("connection"), "open", "connected")
+        return client
+      },
+      (err) => {
+        if (this.#connecting === connecting) this.#connecting = null
+        if (err instanceof RoleTakenError) setStatus($("connection"), "idle", "offline")
+        else setStatus($("connection"), "error", "cannot reach broker")
+        throw err
+      },
+    )
+    this.#connecting = connecting
+    return connecting
+  }
+
+  close() {
+    const connecting = this.#connecting
+    this.#connecting = null
+    this.#queue = null
+    connecting?.then((client) => client.close()).catch(() => {})
+  }
 }
 
 // --- Tabs -------------------------------------------------------------------
@@ -114,7 +128,7 @@ $("send-button").onclick = async () => {
   progress.hidden = false
   progress.value = 0
   try {
-    const client = await connection()
+    const client = await sending.client(await queueName(name))
     await send(client, name, data, {
       sourceName: file?.name,
       passphrase: $("encrypt").checked ? passphrase : undefined,
@@ -127,15 +141,17 @@ $("send-button").onclick = async () => {
     chooseFile(null)
     $("text").value = ""
   } catch (err) {
-    setStatus(status, "error", `Send failed: ${err.message}`)
+    setStatus(status, "error", `Send failed: ${describeError(err)}`)
   } finally {
     $("send-button").disabled = false
     progress.hidden = true
   }
 }
 
+const sending = new Link("send")
+
 // Consumers on the queue mean a receiver is listening.
-let peerChannel = null
+const peerChannels = new WeakMap()
 let peerCheck = null
 
 async function checkPeer() {
@@ -143,14 +159,17 @@ async function checkPeer() {
   if (!name || $("send").hidden || peerCheck) return
   peerCheck = (async () => {
     try {
-      const client = await connection()
-      if (!peerChannel || peerChannel.closed) peerChannel = await client.channel()
-      const { consumerCount } = await declareQueue(peerChannel, await queueName(name))
+      const queue = await queueName(name)
+      const client = await sending.client(queue)
+      let channel = peerChannels.get(client)
+      if (!channel || channel.closed) peerChannels.set(client, (channel = await client.channel()))
+      const { consumerCount } = await declareQueue(channel, queue)
       if (name !== $("send-name").value.trim()) return
       if (consumerCount > 0) setStatus($("peer"), "ok", "Receiver connected.")
       else setStatus($("peer"), "", "No receiver yet. Share the link below; transfers wait in the queue for up to an hour.")
-    } catch {
-      setStatus($("peer"), "error", "Not connected to the broker.")
+    } catch (err) {
+      if (err instanceof RoleTakenError) setStatus($("peer"), "error", "Another sender is using this wormhole name. Press New for another.")
+      else setStatus($("peer"), "error", "Not connected to the broker.")
     } finally {
       peerCheck = null
     }
@@ -160,6 +179,16 @@ setInterval(checkPeer, 3000)
 
 // --- Receive ----------------------------------------------------------------
 
+// A dropped connection requeues the in-flight transfer; resume listening.
+const receiving = new Link("receive", {
+  onLost() {
+    if (!wantReceive) return
+    receiver = null
+    $("receive-progress").hidden = true
+    setStatus($("receive-status"), "error", "Connection lost, reconnecting…")
+    setTimeout(() => wantReceive && startReceiving(true), 2000)
+  },
+})
 let receiver = null
 let wantReceive = false
 
@@ -174,7 +203,7 @@ async function startReceiving(reconnect = false) {
   $("receive-button").textContent = "Stop"
   setStatus(status, "", "Connecting…")
   try {
-    const client = await connection()
+    const client = await receiving.client(await queueName(name))
     receiver = new Receiver(client, name, {
       passphrase: $("receive-passphrase").value.trim() || undefined,
       onStart: (manifest) => {
@@ -205,12 +234,12 @@ async function startReceiving(reconnect = false) {
     await receiver.start()
     setStatus(status, "", `Waiting for transfers to ${name}…`)
   } catch (err) {
-    if (reconnect && wantReceive) {
+    if (reconnect && wantReceive && !(err instanceof RoleTakenError)) {
       setTimeout(() => wantReceive && startReceiving(true), 5000)
       return
     }
     stopReceiving()
-    setStatus(status, "error", `Could not start receiving: ${err.message}`)
+    setStatus(status, "error", `Could not start receiving: ${describeError(err)}`)
   }
 }
 
@@ -222,15 +251,6 @@ function stopReceiving() {
   $("receive-progress").hidden = true
   setStatus($("receive-status"), "", "")
 }
-
-// A dropped connection requeues the in-flight transfer; resume listening.
-disconnectHandlers.push(() => {
-  if (!wantReceive) return
-  receiver = null
-  $("receive-progress").hidden = true
-  setStatus($("receive-status"), "error", "Connection lost, reconnecting…")
-  setTimeout(() => wantReceive && startReceiving(true), 2000)
-})
 
 async function addReceived(manifest, blob) {
   const item = document.createElement("li")
@@ -294,6 +314,10 @@ function describe(manifest) {
 
 function baseName(path) {
   return path.split(/[\\/]/).pop() || "download"
+}
+
+function describeError(err) {
+  return err instanceof RoleTakenError ? `${err.message}. Each wormhole has one sender and one receiver.` : err.message
 }
 
 function capitalize(text) {
