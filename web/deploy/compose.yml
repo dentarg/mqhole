@@ -4,9 +4,9 @@ services:
   lavinmq:
     # LavinMQ with credential grants, built from source until a release has them:
     # https://github.com/dentarg/lavinmq-fork/tree/credential-grants
-    image: lavinmq:1995958
+    image: lavinmq:40ab7e5
     build:
-      context: https://github.com/dentarg/lavinmq-fork.git#19959583f39e9759a56418c1a6982762844b77bf
+      context: https://github.com/dentarg/lavinmq-fork.git#40ab7e5ddcf938802351fe283612f8978a444395
       args:
         MAKEFLAGS: -j1 # one compiler at a time fits in the instance's memory
     entrypoint: ["/usr/bin/lavinmq", "--config", "/etc/lavinmq/lavinmq.ini"]

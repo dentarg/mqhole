@@ -39,6 +39,9 @@ which are not in a LavinMQ release yet, so the deploy builds LavinMQ from the
   that another sender or receiver is using the wormhole.
 - The page keeps its credentials in `sessionStorage`, so a reload reconnects
   instead of claiming the role again.
+- Each answers at most 20 requests a minute from one IP address (Caddy passes
+  the client's address on in `X-Forwarded-For`), then 429 until the minute is
+  up. Up to 1000 credentials can be live at once.
 
 The broker also limits what any wormhole can use:
 

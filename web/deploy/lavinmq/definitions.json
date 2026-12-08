@@ -49,7 +49,8 @@
         "write": "^$|^{resource}$",
         "ttl": 3600,
         "max-per-resource": 1,
-        "max-active": 1000
+        "max-active": 1000,
+        "ip-requests-per-minute": 20
       }
     },
     {
@@ -63,7 +64,8 @@
         "read": "^{resource}$",
         "ttl": 3600,
         "max-per-resource": 1,
-        "max-active": 1000
+        "max-active": 1000,
+        "ip-requests-per-minute": 20
       }
     }
   ],

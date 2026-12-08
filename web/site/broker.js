@@ -64,7 +64,7 @@ export class Broker {
       body: JSON.stringify({ resource: queue }),
     })
     if (response.status === 409) throw new RoleTakenError(`another ${role === "send" ? "sender" : "receiver"} is using this wormhole`)
-    if (response.status === 429) throw new BrokerError("the broker is busy, try again later")
+    if (response.status === 429) throw new BrokerError(tooManyRequests(response.headers.get("Retry-After")))
     if (!response.ok) throw new BrokerError(`could not get broker credentials (HTTP ${response.status})`)
     const credentials = await response.json()
     this.#storage?.setItem(key(role, queue), JSON.stringify(credentials))
@@ -83,6 +83,12 @@ export class Broker {
 
 function key(role, queue) {
   return `mqhole.credentials.${role}.${queue}`
+}
+
+// Retry-After is sent when this client made too many requests, and absent
+// when the broker has handed out all the credentials it may
+function tooManyRequests(retryAfter) {
+  return retryAfter ? `too many requests, try again in ${retryAfter} seconds` : "the broker is busy, try again later"
 }
 
 function isLoginRefused(err) {
